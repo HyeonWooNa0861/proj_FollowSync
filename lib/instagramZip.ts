@@ -1,132 +1,214 @@
-// esm 방식으로 JSZip 임포트
 import JSZip from "jszip";
+
+export type UnresolvedCounts = {
+  followers: number;
+  following: number;
+};
 
 export type ParseResult = {
   followers: string[];
   following: string[];
-  nonFollowers: string[]; // ✅ 추가: 내가 팔로우하지만 나를 안 팔로우하는 사람
+  nonFollowers: string[];
+  unresolved: UnresolvedCounts;
 };
 
-function normalizeKey(s: string) {
-  return s.replace(/^@/, "").trim().toLowerCase();
+type ExtractResult = {
+  usernames: string[];
+  unresolved: number;
+};
+
+const INSTAGRAM_HANDLE = /^[A-Za-z0-9._]{1,30}$/;
+const NON_PROFILE_PATHS = new Set([
+  "accounts",
+  "direct",
+  "explore",
+  "p",
+  "reels",
+  "stories",
+]);
+
+function normalizeHandle(value: string) {
+  return value.trim().replace(/^@/, "");
 }
 
-function extractUsernames(anyJson: any): string[] {
-  const out: string[] = [];
+function normalizeKey(value: string) {
+  return normalizeHandle(value).toLowerCase();
+}
 
-  const visit = (node: any) => {
-    if (!node) return;
+function validHandle(value: string) {
+  const handle = normalizeHandle(value);
+  return INSTAGRAM_HANDLE.test(handle) ? handle : null;
+}
 
-    if (Array.isArray(node)) {
-      node.forEach(visit);
+function handleFromHref(value: string) {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+    if (hostname !== "instagram.com" && hostname !== "www.instagram.com") {
+      return null;
+    }
+
+    const parts = url.pathname.split("/").filter(Boolean);
+    const candidate =
+      parts[0] === "_u"
+        ? parts.length === 2
+          ? parts[1]
+          : null
+        : parts.length === 1 && !NON_PROFILE_PATHS.has(parts[0].toLowerCase())
+          ? parts[0]
+          : null;
+    return candidate ? validHandle(decodeURIComponent(candidate)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractUsernames(value: unknown): ExtractResult {
+  const usernames: string[] = [];
+  let unresolved = 0;
+
+  const visit = (node: unknown, relationshipEntry = false) => {
+    if (!node) {
+      if (relationshipEntry) unresolved += 1;
       return;
     }
 
-    if (typeof node === "object") {
-      // string_list_data: value가 없는 경우 href에서 파싱
-      const sld = (node as any).string_list_data;
-      if (Array.isArray(sld)) {
-        for (const it of sld) {
-          // 1) value가 있으면 사용
-          if (typeof it?.value === "string" && it.value.trim()) {
-            out.push(it.value.trim());
+    if (Array.isArray(node)) {
+      node.forEach((item) => visit(item, true));
+      return;
+    }
+
+    if (typeof node !== "object") {
+      if (relationshipEntry) unresolved += 1;
+      return;
+    }
+
+    const record = node as Record<string, unknown>;
+    const stringListData = record.string_list_data;
+    const hasRelationshipShape =
+      Array.isArray(stringListData) ||
+      Object.hasOwn(record, "title") ||
+      Object.hasOwn(record, "username");
+
+    if (hasRelationshipShape) {
+      const candidates = new Map<string, string>();
+      const addCandidate = (handle: string | null) => {
+        if (handle && !candidates.has(normalizeKey(handle))) {
+          candidates.set(normalizeKey(handle), handle);
+        }
+      };
+
+      if (Array.isArray(stringListData)) {
+        for (const item of stringListData) {
+          if (!item || typeof item !== "object") continue;
+          const data = item as Record<string, unknown>;
+
+          if (typeof data.value === "string") {
+            addCandidate(validHandle(data.value));
           }
-          // 2) value가 없으면 href에서 사용자명을 추출
-          else if (typeof it?.href === "string") {
-            // 예: https://www.instagram.com/_u/username
-            const match = it.href.match(/instagram\.com\/_u\/([^/?]+)/i);
-            if (match) out.push(match[1]);
+
+          if (typeof data.href === "string") {
+            addCandidate(handleFromHref(data.href));
           }
         }
       }
 
-      // 별도로 title 필드에 사용자명이 들어오는 경우
-      const t = (node as any).title;
-      if (typeof t === "string" && t.trim()) out.push(t.trim());
+      for (const field of [record.title, record.username]) {
+        if (typeof field !== "string") continue;
+        addCandidate(validHandle(field));
+      }
 
-      // username 필드 처리(기존 코드 유지)
-      const u = (node as any).username;
-      if (typeof u === "string" && u.trim()) out.push(u.trim());
+      if (candidates.size !== 1) {
+        unresolved += 1;
+      } else {
+        usernames.push(candidates.values().next().value as string);
+      }
+    } else if (relationshipEntry) {
+      unresolved += 1;
+    }
 
-      Object.values(node).forEach(visit);
+    for (const [key, child] of Object.entries(record)) {
+      if (key === "string_list_data" || key === "title" || key === "username") continue;
+      visit(child);
     }
   };
 
-  visit(anyJson);
+  visit(value);
 
-  // 중복 제거, '@' 제거, 공백 트림
-  return Array.from(
-    new Set(out.map((s) => s.replace(/^@/, "").trim()).filter(Boolean))
-  );
+  return {
+    usernames: Array.from(new Set(usernames)),
+    unresolved,
+  };
+}
+
+function createHandleMap(usernames: string[]) {
+  const map = new Map<string, string>();
+
+  for (const username of usernames) {
+    const key = normalizeKey(username);
+    if (key && !map.has(key)) map.set(key, normalizeHandle(username));
+  }
+
+  return map;
+}
+
+async function parseFiles(zip: JSZip, paths: string[]) {
+  const usernames: string[] = [];
+  let unresolved = 0;
+
+  for (const path of paths) {
+    const text = await zip.file(path)?.async("string");
+    if (!text) continue;
+
+    const result = extractUsernames(JSON.parse(text) as unknown);
+    usernames.push(...result.usernames);
+    unresolved += result.unresolved;
+  }
+
+  return { usernames, unresolved };
 }
 
 /**
- * Instagram 다운받은 ZIP 파일에서 followers / following JSON을 추출해
- * 각 배열 + nonFollowers를 반환하는 함수
+ * Extracts identifiable Instagram handles from follower/following JSON files.
+ * Records without a valid handle stay unresolved and never affect comparisons.
  */
 export async function parseInstagramZip(zip: JSZip): Promise<ParseResult> {
-  const names = Object.keys(zip.files);
+  const files = Object.keys(zip.files).map((path) => ({
+    path,
+    normalizedPath: path.replace(/\\/g, "/"),
+  }));
 
-  // 경로 구분자를 모두 슬래시로 통일
-  const normalized = names.map((n) => n.replace(/\\/g, "/"));
-
-  // followers_1.json, followers_2.json, … 등 모든 followers JSON 찾기
-  const followerFiles = normalized.filter((n) =>
-    /(^|\/)followers(_\d+)?\.json$/i.test(n)
-  );
-
-  // following_1.json, following_2.json 등 모든 following JSON 찾기
-  const followingFiles = normalized.filter((n) =>
-    /(^|\/)following(_\d+)?\.json$/i.test(n)
-  );
+  const followerFiles = files
+    .filter(({ normalizedPath }) => /(^|\/)followers(_\d+)?\.json$/i.test(normalizedPath))
+    .map(({ path }) => path);
+  const followingFiles = files
+    .filter(({ normalizedPath }) => /(^|\/)following(_\d+)?\.json$/i.test(normalizedPath))
+    .map(({ path }) => path);
 
   if (followerFiles.length === 0 || followingFiles.length === 0) {
     throw new Error("followers 또는 following JSON 파일을 찾지 못했습니다.");
   }
 
-  const followersAll: string[] = [];
-  for (const path of followerFiles) {
-    const txt = await zip.file(path)?.async("string");
-    if (!txt) continue;
-    followersAll.push(...extractUsernames(JSON.parse(txt)));
-  }
+  const followerResult = await parseFiles(zip, followerFiles);
+  const followingResult = await parseFiles(zip, followingFiles);
+  const followersMap = createHandleMap(followerResult.usernames);
+  const followingMap = createHandleMap(followingResult.usernames);
 
-  const followingAll: string[] = [];
-  for (const path of followingFiles) {
-    const txt = await zip.file(path)?.async("string");
-    if (!txt) continue;
-    followingAll.push(...extractUsernames(JSON.parse(txt)));
-  }
+  const nonFollowers = Array.from(followingMap.entries())
+    .filter(([key]) => !followersMap.has(key))
+    .map(([, original]) => original)
+    .sort((a, b) => a.localeCompare(b));
 
-  // ✅ (1) 원본 리스트를 "정규화 키 → 원본 표기"로 매핑
-  // 같은 계정이 대소문자만 다르게 나오면, 먼저 나온 원본을 대표로 사용
-  const followersMap = new Map<string, string>();
-  for (const u of followersAll) {
-    const key = normalizeKey(u);
-    if (key && !followersMap.has(key)) followersMap.set(key, u.replace(/^@/, "").trim());
-  }
+  const followers = Array.from(followersMap.values()).sort((a, b) => a.localeCompare(b));
+  const following = Array.from(followingMap.values()).sort((a, b) => a.localeCompare(b));
 
-  const followingMap = new Map<string, string>();
-  for (const u of followingAll) {
-    const key = normalizeKey(u);
-    if (key && !followingMap.has(key)) followingMap.set(key, u.replace(/^@/, "").trim());
-  }
-
-  // ✅ (2) Set 비교로 nonFollowers 계산: following - followers
-  const nonFollowers: string[] = [];
-  for (const [key, original] of followingMap.entries()) {
-    if (!followersMap.has(key)) nonFollowers.push(original);
-  }
-
-  // ✅ (3) 최종 반환 (중복 제거 + 정렬)
-  const followers = Array.from(followersMap.values()).sort((a, b) =>
-    a.localeCompare(b)
-  );
-  const following = Array.from(followingMap.values()).sort((a, b) =>
-    a.localeCompare(b)
-  );
-
-  nonFollowers.sort((a, b) => a.localeCompare(b));
-
-  return { followers, following, nonFollowers };
+  return {
+    followers,
+    following,
+    nonFollowers,
+    unresolved: {
+      followers: followerResult.unresolved,
+      following: followingResult.unresolved,
+    },
+  };
 }

@@ -23,17 +23,17 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const zip = await JSZip.loadAsync(arrayBuffer);
 
-    // ✅ lib/instagramZip.ts에서 nonFollowers(=맞팔 아님)까지 계산된 결과를 받음
-    const { followers, following, nonFollowers } = await parseInstagramZip(zip);
+    const { followers, following, nonFollowers, unresolved } =
+      await parseInstagramZip(zip);
 
-    // ✅ 기존 UI/로직 호환을 위해 응답 필드명은 unfollowers로 유지
-    // (프론트에서 unfollowers를 쓰고 있을 가능성이 높음)
+    // 기존 UI/로직 호환을 위해 응답 필드명은 unfollowers로 유지
     return NextResponse.json({
       followers,
       following,
       unfollowers: nonFollowers,
+      unresolved,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       { error: "서버 처리 중 오류가 발생했습니다." },
       { status: 500 }

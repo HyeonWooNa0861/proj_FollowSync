@@ -1,189 +1,99 @@
 "use client";
 
-import React, { useRef, useState, useEffect } from "react";
+import { useRef, useState } from "react";
 import { useSettings } from "../settings/SettingsContext";
+
+type Result = {
+  followers: string[];
+  following: string[];
+  unfollowers: string[];
+  unresolved: { followers: number; following: number };
+};
 
 export default function ChatZipBar() {
   const { settings } = useSettings();
-  const [mounted, setMounted] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
+  const ko = settings.language === "ko";
+  const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [status, setStatus] = useState<string>("");
   const [busy, setBusy] = useState(false);
-  const [unfollowers, setUnfollowers] = useState<string[]>([]);
+  const [error, setError] = useState(false);
+  const [result, setResult] = useState<Result | null>(null);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const onPick = (f: File | null) => {
-    setFile(f);
-    setStatus(
-      f
-        ? settings.language === "ko"
-          ? `선택됨: ${f.name}`
-          : `Selected: ${f.name}`
-        : ""
-    );
-    setUnfollowers([]);
-  };
-
-  const onSend = async () => {
-    if (!file || busy) {
-      setStatus(
-        file
-          ? status
-          : settings.language === "ko"
-          ? "인스타그램 ZIP 파일을 먼저 선택해주세요."
-          : "Please select an Instagram ZIP file first."
-      );
-      return;
-    }
-
+  async function analyze() {
+    if (!file || busy) return;
     setBusy(true);
-    setStatus(
-      settings.language === "ko"
-        ? "서버에서 ZIP 분석 중…"
-        : "Analyzing ZIP on server..."
-    );
-    setUnfollowers([]);
-
+    setError(false);
+    setResult(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || "서버 처리 실패");
-      }
-
-      const list = Array.isArray(data.unfollowers) ? data.unfollowers : [];
-      setUnfollowers(list);
-
-      if (settings.language === "ko") {
-        setStatus(
-          `완료 | 팔로워 ${data.followers.length}, 팔로잉 ${data.following.length}, 언팔로워 ${list.length}`
-        );
-      } else {
-        setStatus(
-          `Done | Followers ${data.followers.length}, Following ${data.following.length}, Unfollowers ${list.length}`
-        );
-      }
-    } catch (e: any) {
-      setStatus(
-        e?.message ?? "분석에 실패했어요. ZIP 파일을 확인해주세요."
-      );
-      setUnfollowers([]);
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/upload", { method: "POST", body });
+      if (!response.ok) throw new Error("Upload failed");
+      setResult(await response.json());
+    } catch {
+      setError(true);
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   return (
-    <div className="rounded-2xl p-4 shadow-xl border transition-all duration-300 bg-[var(--card)] text-[var(--fg)] border-[var(--card-border)]">
-      {/* bg-card/95 → bg-card (완전 불투명), border 추가 */}
-      
-      {status && (
-        <div className="mb-3 rounded-xl bg-muted px-4 py-3 text-sm">
-          {/* border-transparent 제거, bg-muted 추가 */}
-          {status}
-        </div>
-      )}
+    <>
+      <h1 className="text-3xl font-semibold sm:text-4xl">{ko ? "팔로우 분석" : "Follow analysis"}</h1>
+      <p className="secondary mt-2">{ko ? "Instagram에서 내보낸 팔로워와 팔로잉 목록을 비교합니다." : "Compare the followers and following lists in your Instagram export."}</p>
 
-      {unfollowers.length > 0 && (
-        <details className="mb-3 rounded-xl bg-muted px-4 py-3 text-sm group">
-          {/* border-transparent 제거, bg-muted 추가 */}
-          <summary className="cursor-pointer select-none flex items-center justify-between transition-colors hover:opacity-70">
-            <span>
-              {!mounted || settings.language === "ko"
-                ? `언팔로워 목록 보기 (${unfollowers.length})`
-                : `View Unfollowers List (${unfollowers.length})`}
-            </span>
-            <span className="transition-transform duration-300 group-open:rotate-180">
-              ▼
-            </span>
-          </summary>
-
-          <div className="grid grid-rows-[0fr] transition-all duration-300 ease-in-out group-open:grid-rows-[1fr] opacity-0 group-open:opacity-100">
-            <div className="overflow-hidden">
-              <div className="mt-2 max-h-64 overflow-auto hide-scrollbar">
-                <ul className="space-y-1">
-                  {unfollowers.map((name, index) => (
-                    <li
-                      key={name}
-                      className="flex items-center justify-between hover:bg-card rounded-lg px-2 py-1.5 transition-colors"
-                      style={{ animationDelay: `${index * 30}ms` }}
-                    >
-                      <span>@{name}</span>
-                      <a
-                        href={`https://www.instagram.com/${name}/`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs underline opacity-80 hover:opacity-100 transition-opacity"
-                      >
-                        {settings.language === "ko" ? "프로필" : "Profile"}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-        </details>
-      )}
-
-      <div className="flex items-center gap-2 rounded-2xl bg-muted p-2">
-        {/* bg 추가 */}
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={busy}
-          className="h-11 w-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <span className="transition-transform duration-200 hover:rotate-90">
-            +
+      <section aria-label={ko ? "ZIP 업로드" : "ZIP upload"} className="archive mt-8 flex flex-wrap items-center gap-4 rounded-lg border p-5 sm:p-6">
+        <button type="button" disabled={busy} onClick={() => input.current?.click()}
+          className="flex min-w-0 flex-1 basis-56 items-center gap-4 rounded text-start hover:opacity-80"
+          title={ko ? "ZIP 파일 선택" : "Choose ZIP file"}>
+          <svg aria-hidden="true" className="shrink-0 text-primary" width="40" height="48" viewBox="0 0 40 48" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+            <path d="M8 3h16l10 10v30a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M24 3v11h10 M15 3v14" />
+            <rect x="12" y="17" width="6" height="8" rx="2" />
+          </svg>
+          <span className="min-w-0">
+            <span className="block truncate font-semibold">{file?.name || (ko ? "ZIP 파일 선택" : "Choose ZIP file")}</span>
+            <span className="secondary mt-1 block text-sm">{file ? (ko ? "다른 파일 선택" : "Change file") : (ko ? "Instagram 데이터 · JSON 형식" : "Instagram data · JSON format")}</span>
           </span>
         </button>
-
-        <div className="flex h-11 flex-1 items-center bg-card rounded-xl px-4 text-sm">
-          {/* bg-card 추가 */}
-          {file
-            ? file.name
-            : !mounted || settings.language === "ko"
-            ? "인스타그램 ZIP 파일을 선택하세요"
-            : "Select an Instagram ZIP file"}
-        </div>
-
-        <button
-          type="button"
-          onClick={onSend}
-          disabled={busy}
-          className="h-11 w-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <span className="transition-transform duration-200 hover:translate-x-1">
-            {busy ? (
-              <span className="animate-spin inline-block">⟳</span>
-            ) : (
-              "▶"
-            )}
-          </span>
+        <input type="file" hidden ref={input} accept=".zip,application/zip" onChange={e => {
+          setFile(e.target.files?.[0] ?? null);
+          setResult(null);
+          setError(false);
+        }} />
+        <button className="action min-h-11 rounded-lg px-5 text-sm font-semibold disabled:opacity-50"
+          type="button" disabled={!file || busy} onClick={analyze}>
+          {busy ? (ko ? "분석 중…" : "Analyzing…") : (ko ? "분석하기" : "Analyze")}
         </button>
-
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".zip"
-          className="hidden"
-          onChange={(e) => onPick(e.target.files?.[0] ?? null)}
-        />
-      </div>
-    </div>
+      </section>
+      {error && <p role="alert" className="mt-4">{ko ? "분석하지 못했습니다. ZIP에 팔로워와 팔로잉 JSON 파일이 모두 있는지 확인하고 다시 시도하세요." : "Analysis failed. Check that the ZIP contains both followers and following JSON files and try again."}</p>}
+      <div role="status" className="sr-only">{result && (ko ? "분석 완료" : "Analysis complete")}</div>
+      {result && <section className="mt-10 space-y-5" aria-label={ko ? "분석 결과" : "Analysis results"}>
+        <h2 className="text-xl font-semibold">{ko ? "분석 결과" : "Results"}</h2>
+        <dl className="result-row grid grid-cols-3 gap-3 border-y py-5">
+          {[
+            [ko ? "팔로워" : "Followers", result.followers.length],
+            [ko ? "팔로잉" : "Following", result.following.length],
+            [ko ? "맞팔 미확인" : "No match", result.unfollowers.length],
+          ].map(([label, count]) => <div key={label}>
+            <dt className="secondary text-sm">{label}</dt>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums">{count}</dd>
+          </div>)}
+        </dl>
+        {result.unfollowers.length > 0 ? <details>
+          <summary className="py-2 font-medium">{ko ? "팔로워 목록에 없는 계정" : "Following with no follower match"}</summary>
+          <ul className="max-h-72 overflow-auto">
+            {result.unfollowers.map(name => <li key={name} className="result-row flex items-center justify-between gap-3 border-b py-3 text-sm">
+              <span>@{name}</span><a className="profile" href={`https://www.instagram.com/${encodeURIComponent(name)}/`} target="_blank" rel="noreferrer">{ko ? "프로필" : "Profile"} ↗</a>
+            </li>)}
+          </ul>
+        </details> : <p>{result.following.length === 0
+          ? (ko ? "비교할 수 있는 팔로잉 계정이 없습니다." : "No identifiable following accounts to compare.")
+          : (ko ? "식별된 팔로잉 계정이 모두 팔로워 목록에 있습니다." : "All identified following accounts appear in the followers list.")}</p>}
+        {(result.unresolved.followers > 0 || result.unresolved.following > 0) && <p className="text-sm">
+          {ko ? `사용자명을 확인할 수 없어 비교에서 제외한 항목: 팔로워 ${result.unresolved.followers}건, 팔로잉 ${result.unresolved.following}건.` : `Entries excluded because their username could not be identified: ${result.unresolved.followers} followers, ${result.unresolved.following} following.`}
+        </p>}
+        <p className="secondary text-sm">{ko ? "결과는 내보낸 시점의 목록을 기준으로 합니다. 이 목록만으로 계정의 현재 비활성화 여부를 확인할 수 없습니다." : "Results reflect the exported lists. These lists cannot confirm whether an account is currently deactivated."}</p>
+      </section>}
+    </>
   );
 }
