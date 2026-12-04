@@ -83,6 +83,7 @@ export default function Developer() {
           padding: 32px;
           border-radius: 24px;
           border: 1px solid var(--card-border);
+          min-width: 0;
         }
         
         .developer-list {
@@ -142,6 +143,8 @@ export default function Developer() {
           display: flex;
           align-items: center;
           gap: 12px;
+          min-height: 44px;
+          min-width: 0;
         }
         
         .contact-label {
@@ -154,6 +157,10 @@ export default function Developer() {
         }
         
         .contact-link {
+          display: inline-flex;
+          min-height: 44px;
+          min-width: 0;
+          align-items: center;
           font-size: 14px;
           color: var(--foreground);
           text-decoration: none;
@@ -161,6 +168,7 @@ export default function Developer() {
           transition: all 0.2s ease;
           border-bottom: 1.5px solid transparent;
           line-height: 1.5;
+          overflow-wrap: anywhere;
         }
 
         .contact-link::after {
@@ -207,7 +215,7 @@ export default function Developer() {
         /* 모바일: 640px 이하 */
         @media (max-width: 640px) {
           .developer-root {
-            padding: 16px;
+            padding: 12px;
           }
           
           .developer-list {
@@ -216,7 +224,7 @@ export default function Developer() {
           
           .developer-card {
             width: 100%;
-            padding: 20px;
+            padding: 16px;
           }
           
           .developer-name {
@@ -224,7 +232,7 @@ export default function Developer() {
           }
           
           .contact-label {
-            min-width: 60px;
+            min-width: 52px;
             font-size: 10px;
           }
           

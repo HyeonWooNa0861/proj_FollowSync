@@ -18,6 +18,7 @@ type ExtractResult = {
 };
 
 const INSTAGRAM_HANDLE = /^[A-Za-z0-9._]{1,30}$/;
+const GENERIC_ACCOUNT_LABELS = new Set(["Instagram User", "Instagram 사용자"]);
 const NON_PROFILE_PATHS = new Set([
   "accounts",
   "direct",
@@ -38,6 +39,10 @@ function normalizeKey(value: string) {
 function validHandle(value: string) {
   const handle = normalizeHandle(value);
   return INSTAGRAM_HANDLE.test(handle) ? handle : null;
+}
+
+function isGenericAccountLabel(value: string) {
+  return GENERIC_ACCOUNT_LABELS.has(value.trim());
 }
 
 function handleFromHref(value: string) {
@@ -92,6 +97,7 @@ function extractUsernames(value: unknown): ExtractResult {
 
     if (hasRelationshipShape) {
       const candidates = new Map<string, string>();
+      let hasGenericAccountLabel = false;
       const addCandidate = (handle: string | null) => {
         if (handle && !candidates.has(normalizeKey(handle))) {
           candidates.set(normalizeKey(handle), handle);
@@ -104,7 +110,11 @@ function extractUsernames(value: unknown): ExtractResult {
           const data = item as Record<string, unknown>;
 
           if (typeof data.value === "string") {
-            addCandidate(validHandle(data.value));
+            if (isGenericAccountLabel(data.value)) {
+              hasGenericAccountLabel = true;
+            } else {
+              addCandidate(validHandle(data.value));
+            }
           }
 
           if (typeof data.href === "string") {
@@ -115,10 +125,14 @@ function extractUsernames(value: unknown): ExtractResult {
 
       for (const field of [record.title, record.username]) {
         if (typeof field !== "string") continue;
-        addCandidate(validHandle(field));
+        if (isGenericAccountLabel(field)) {
+          hasGenericAccountLabel = true;
+        } else {
+          addCandidate(validHandle(field));
+        }
       }
 
-      if (candidates.size !== 1) {
+      if (hasGenericAccountLabel || candidates.size !== 1) {
         unresolved += 1;
       } else {
         usernames.push(candidates.values().next().value as string);

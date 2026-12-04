@@ -1,17 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo } from "react";
+import Image from "next/image";
 import { useSettings } from "../settings/SettingsContext";
 
 type Props = { totalSteps: number };
 
 export default function Guide({ totalSteps }: Props) {
   const { settings } = useSettings();
-  const [current, setCurrent] = useState(1);
-  const itemsRef = useRef<Array<HTMLDivElement | null>>([]);
-  const wrapperRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
   const steps = useMemo(() => {
     const ko = [
       "인스타그램 설정에서 계정 센터로 이동",
@@ -51,108 +47,26 @@ export default function Guide({ totalSteps }: Props) {
     });
   }, [settings.language, totalSteps]);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    const cards = itemsRef.current.filter(Boolean) as HTMLDivElement[];
-    
-    if (!container || cards.length === 0) return;
-
-    let ticking = false;
-
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          const containerRect = container.getBoundingClientRect();
-          const containerCenter = containerRect.top + containerRect.height / 2;
-
-          cards.forEach((card) => {
-            const cardRect = card.getBoundingClientRect();
-            const cardCenter = cardRect.top + cardRect.height / 2;
-            
-            // 카드 중심과 컨테이너 중심 사이의 거리
-            const distanceFromCenter = Math.abs(cardCenter - containerCenter);
-            
-            // 중심에서 200px 이내는 완전 선명, 그 이상부터 투명해지기 시작
-            const threshold = 200;
-            const adjustedDistance = Math.max(0, distanceFromCenter - threshold);
-            
-            // 조정된 거리에 따른 opacity 계산
-            const maxDistance = 400;
-            const progress = Math.min(1, adjustedDistance / maxDistance);
-            
-            // 중심에 가까울수록 1, 멀수록 0.0
-            const opacity = Math.max(0.0, 1 - progress * 1.0);
-            
-            card.style.opacity = String(opacity);
-            
-            // 완전히 투명해지면 그림자와 인터랙션 제거
-            if (opacity < 0.05) {
-              card.style.boxShadow = "none";
-              card.style.pointerEvents = "none";
-              card.style.visibility = "hidden";
-            } else {
-              card.style.boxShadow = "0 4px 16px rgba(0, 0, 0, 0.12)";
-              card.style.pointerEvents = "auto";
-              card.style.visibility = "visible";
-            }
-          });
-
-          ticking = false;
-        });
-
-        ticking = true;
-      }
-    };
-
-    container.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, [totalSteps]);
-
-  useEffect(() => {
-    const els = itemsRef.current.filter(Boolean) as HTMLDivElement[];
-    if (els.length === 0) return;
-
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-
-        if (!visible) return;
-
-        const idx = Number(
-          (visible.target as HTMLElement).dataset["step"] ?? "1"
-        );
-        if (idx >= 1 && idx <= totalSteps) setCurrent(idx);
-      },
-      { threshold: [0.3, 0.6] }
-    );
-
-    els.forEach((el) => obs.observe(el));
-    return () => obs.disconnect();
-  }, [totalSteps]);
-
   return (
-    <section ref={containerRef} className="guide-root hide-scrollbar">
+    <section className="guide-root hide-scrollbar">
       {/* 상단 여백 */}
       <div className="spacer-top" />
       
       <div className="guide-list">
-        {steps.map((s, i) => (
-          <div 
-            key={s.idx} 
-            ref={(el) => { wrapperRefs.current[i] = el; }}
-            className="guide-item"
-          >
+        {steps.map((s) => (
+          <div key={s.idx} className="guide-item">
             <div
-              ref={(el) => { wrapperRefs.current[i] = el; }}
               data-step={s.idx}
               className="guide-card"
             >
               <div className="guide-img">
-                <img src={s.file} alt={`step ${s.idx}`} />
+                <Image
+                  src={s.file}
+                  alt={`${settings.language === "ko" ? "단계" : "Step"} ${s.idx}: ${s.text}`}
+                  fill
+                  sizes="(max-width: 768px) calc(100vw - 76px), 656px"
+                  className="guide-step-image"
+                />
               </div>
 
               <div className="guide-text">
@@ -169,7 +83,7 @@ export default function Guide({ totalSteps }: Props) {
 
       <style jsx>{`
         .guide-root {
-          max-height: 70vh;
+          height: min(70vh, calc(100dvh - 7.5rem));
           overflow-y: auto;
           background: var(--card);
           padding: 24px;
@@ -203,6 +117,7 @@ export default function Guide({ totalSteps }: Props) {
           box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
         }
         .guide-img {
+          position: relative;
           width: 100%;
           height: 280px;
           border-radius: 12px;
@@ -210,7 +125,7 @@ export default function Guide({ totalSteps }: Props) {
           background: var(--muted);
           margin-bottom: 12px;
         }
-        .guide-img img {
+        .guide-img :global(.guide-step-image) {
           width: 100%;
           height: 100%;
           object-fit: contain;
@@ -229,8 +144,8 @@ export default function Guide({ totalSteps }: Props) {
           width: 32px;
           height: 32px;
           border-radius: 50%;
-          background: var(--primary);
-          color: var(--primary-foreground);
+          background: var(--btn);
+          color: var(--btn-fg);
           font-weight: 600;
           font-size: 14px;
           flex-shrink: 0;
@@ -239,7 +154,26 @@ export default function Guide({ totalSteps }: Props) {
           margin: 0;
           font-size: 14px;
           line-height: 1.5;
-          color: var(--foreground);
+          color: var(--fg);
+        }
+        @media (max-width: 640px) {
+          .guide-root {
+            padding: 12px;
+            border-radius: 12px;
+          }
+          .guide-list {
+            gap: 16px;
+          }
+          .guide-card {
+            padding: 12px;
+          }
+          .guide-img {
+            height: min(52vh, 260px);
+          }
+          .spacer-top,
+          .spacer-bottom {
+            min-height: 56px;
+          }
         }
       `}</style>
     </section>

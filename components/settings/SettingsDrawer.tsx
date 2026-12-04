@@ -1,21 +1,23 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { useSettings } from "./SettingsContext";
+import { useOverlayDialog } from "../layout/useOverlayDialog";
 
 type Props = { open: boolean; onClose: () => void };
 
 export default function SettingsDrawer({ open, onClose }: Props) {
   const { settings, setLanguage, toggleTheme } = useSettings();
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const isKorean = settings.language === "ko";
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  useOverlayDialog({
+    open,
+    onClose,
+    dialogRef,
+    initialFocusRef: closeButtonRef,
+  });
 
   if (!open) return null;
 
@@ -23,20 +25,34 @@ export default function SettingsDrawer({ open, onClose }: Props) {
     <div className="fixed inset-0 z-50">
       {/* backdrop */}
       <button
-        aria-label="Close"
+        type="button"
+        aria-label={isKorean ? "설정 닫기" : "Close settings"}
+        tabIndex={-1}
         className="absolute inset-0"
         onClick={onClose}
         style={{ background: "rgba(0,0,0,0.35)" }}
       />
 
       {/* drawer */}
-      <aside className="drawer absolute right-0 top-0 h-full w-[82vw] max-w-sm shadow-xl">
-        <div className="drawerHeader flex items-center justify-between border-b px-5 py-4">
-          <div className="text-base font-semibold">
-            {settings.language === "ko" ? "설정" : "Settings"}  
-          </div>
-          <button onClick={onClose} className="closeBtn rounded-lg px-2 py-1 text-sm">
-            {settings.language === "ko" ? "닫기" : "Close"}
+      <aside
+        id="settings-dialog"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+        className="drawer absolute right-0 top-0 flex h-dvh w-[min(88vw,24rem)] flex-col overflow-y-auto shadow-xl"
+      >
+        <div className="drawerHeader sticky top-0 z-10 flex items-center justify-between border-b px-5 py-3">
+          <h2 id="settings-title" className="text-base font-semibold">
+            {isKorean ? "설정" : "Settings"}
+          </h2>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={onClose}
+            className="closeBtn min-h-11 rounded-lg px-3 text-sm"
+          >
+            {isKorean ? "닫기" : "Close"}
           </button>
         </div>
 
@@ -58,11 +74,11 @@ export default function SettingsDrawer({ open, onClose }: Props) {
                   strokeWidth="2"
                 />
               </svg>
-              Language
+              {isKorean ? "언어" : "Language"}
             </div>
 
             <div className="mt-3 space-y-2">
-              <label className="row flex items-center justify-between rounded-xl border px-4 py-3">
+              <label className="row flex min-h-11 items-center justify-between rounded-xl border px-4 py-3">
                 <span className="text-sm">한국어</span>
                 <input
                   type="radio"
@@ -72,7 +88,7 @@ export default function SettingsDrawer({ open, onClose }: Props) {
                 />
               </label>
 
-              <label className="row flex items-center justify-between rounded-xl border px-4 py-3">
+              <label className="row flex min-h-11 items-center justify-between rounded-xl border px-4 py-3">
                 <span className="text-sm">English</span>
                 <input
                   type="radio"
@@ -86,13 +102,16 @@ export default function SettingsDrawer({ open, onClose }: Props) {
 
           {/* 테마 토글 */}
           <div>
-            <div className="text-sm font-semibold">Theme</div>
+            <div className="text-sm font-semibold">{isKorean ? "테마" : "Theme"}</div>
             <button
+              type="button"
               onClick={toggleTheme}
-              className="row mt-3 flex w-full items-center justify-between rounded-xl border px-4 py-3 text-sm"
+              className="row mt-3 flex min-h-11 w-full items-center justify-between rounded-xl border px-4 py-3 text-sm"
             >
               <span>
-                {settings.theme === "light" ? "Light mode" : "Dark mode"}
+                {settings.theme === "light"
+                  ? isKorean ? "라이트 모드" : "Light mode"
+                  : isKorean ? "다크 모드" : "Dark mode"}
               </span>
 
               {/* sun / moon icon */}
@@ -181,6 +200,7 @@ export default function SettingsDrawer({ open, onClose }: Props) {
 
         .drawerHeader {
           border-color: var(--card-border);
+          background: var(--bg);
         }
 
         .closeBtn {

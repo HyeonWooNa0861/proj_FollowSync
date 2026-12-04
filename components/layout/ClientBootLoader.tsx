@@ -72,7 +72,7 @@ export default function ClientBootLoader({ children }: ClientBootLoaderProps) {
 
         .boot-content.is-ready {
           opacity: 1;
-          transform: translateY(0);
+          transform: none;
         }
 
         .boot-loader {
